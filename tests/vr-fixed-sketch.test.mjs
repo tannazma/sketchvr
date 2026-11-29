@@ -641,3 +641,73 @@ test("choosing a sketch while it is pinned keeps it pinned in the same place", a
   assert.ok(distance(before, after) < 1e-4, `the pinned sketch moved ${distance(before, after)} m`);
   assertNoErrors();
 });
+
+// Where a button of the controls canvas (420 x 360 px on the 0.32 x 0.275 m menu) is in the world.
+// The menu starts straight in front of the user, so canvas x/y map directly to world x/y.
+async function controlButtonWorld(canvasX, canvasY) {
+  const panel = await panelWorld();
+  return { x: panel.x + (canvasX / 420 - 0.5) * 0.32, y: panel.y + (0.5 - canvasY / 360) * 0.275, z: panel.z };
+}
+
+const sketchLook = () => page.evaluate(() => {
+  let sketchMesh = null;
+  window.__scene.traverse((object) => { if (object.name === "sketch") sketchMesh = object; });
+  return {
+    opacity: Number(document.querySelector("#sketchOpacity").value),
+    size: Number(document.querySelector("#sketchSize").value),
+    materialOpacity: sketchMesh.material.opacity,
+    scale: sketchMesh.scale.x
+  };
+});
+
+async function pressControl(canvasX, canvasY, times) {
+  await aimRightControllerAt(await controlButtonWorld(canvasX, canvasY));
+  for (let i = 0; i < times; i += 1) await pressTrigger();
+}
+
+test("opacity and size buttons stop at their limits, so the sketch never disappears", async () => {
+  await enterHeadset();
+  await pressControl(106, 80, 12); // OPACITY −
+  let look = await sketchLook();
+  assert.equal(look.opacity, 10, "opacity should stop at 10 %");
+  assert.ok(Math.abs(look.materialOpacity - 0.1) < 1e-6, `VR opacity should be 0.1, got ${look.materialOpacity}`);
+  await pressControl(314, 80, 12); // OPACITY +
+  look = await sketchLook();
+  assert.equal(look.opacity, 100, "opacity should stop at 100 %");
+  await pressControl(106, 200, 12); // SIZE −
+  look = await sketchLook();
+  assert.equal(look.size, 20, "size should stop at 20 %");
+  assert.ok(Math.abs(look.scale - 0.2) < 1e-6, `VR size should be 0.2, got ${look.scale}`);
+  await pressControl(314, 200, 30); // SIZE +
+  look = await sketchLook();
+  assert.equal(look.size, 300, "size should stop at 300 %");
+  assert.doesNotMatch(await hint(), /^Pinned/, "the menu buttons must not pin the sketch");
+  assertNoErrors();
+});
+
+test("the 2D size and opacity fields are limited too", async () => {
+  await page.setInputFiles("#imageUpload", sketchImage);
+  const result = await page.evaluate(() => {
+    const set = (id, value) => {
+      const input = document.querySelector(id);
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      return input.value;
+    };
+    const sketch = document.querySelector(".sketch-overlay");
+    return {
+      opacityField: set("#sketchOpacity", "0"),
+      shownOpacity: Number(sketch.style.opacity),
+      sizeField: set("#sketchSize", "1"),
+      shownScale: Number(sketch.style.getPropertyValue("--sketch-scale")),
+      bigSizeField: set("#sketchSize", "900")
+    };
+  });
+  assert.equal(result.opacityField, "10", "an opacity of 0 should become 10");
+  assert.ok(Math.abs(result.shownOpacity - 0.1) < 1e-6, `the sketch should be shown at 10 %, got ${result.shownOpacity}`);
+  assert.equal(result.sizeField, "20", "a size of 1 should become 20");
+  assert.ok(Math.abs(result.shownScale - 0.2) < 1e-6, `the sketch should be shown at 20 %, got ${result.shownScale}`);
+  assert.equal(result.bigSizeField, "300", "a size of 900 should become 300");
+  assertNoErrors();
+});

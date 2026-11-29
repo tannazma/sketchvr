@@ -29,6 +29,7 @@ The same guide is in the headset: press the **HELP** tab on top of the menu. The
 | Hide the menu | Press **HIDE** in the tab bar. It hides the whole menu. |
 | Show the menu again | Aim at the **MENU** tab and pull the trigger, or press **B** (right) or **Y** (left). |
 | Show the guide | Aim at the **HELP** tab and pull the trigger. **CONTROLS** goes back to the buttons. |
+| Opacity and size | **−** and **+** on the menu, in steps of 10. Opacity stays between 10 % and 100 %, size between 20 % and 300 %, so the sketch never disappears. |
 | Choose another sketch | Aim at **CHOOSE SKETCH** under the menu and pull the trigger, then pick an image. A pinned sketch stays where it is. |
 
 Hands and pens never move the drawing. Once locked, the sketch only moves while you hold the side button and push the stick.

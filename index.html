@@ -352,12 +352,12 @@
       <div class="sketch-controls" id="sketchControls" aria-label="Sketch adjustments">
         <label class="sketch-control" for="sketchSize">
           <span>Size</span>
-          <input id="sketchSize" type="number" step="any" value="100" aria-label="Sketch size">
+          <input id="sketchSize" type="number" step="any" min="20" max="300" value="100" aria-label="Sketch size">
           <output id="sketchSizeValue" for="sketchSize">100%</output>
         </label>
         <label class="sketch-control" for="sketchOpacity">
           <span>Opacity</span>
-          <input id="sketchOpacity" type="number" step="any" value="50" aria-label="Sketch opacity">
+          <input id="sketchOpacity" type="number" step="any" min="10" max="100" value="50" aria-label="Sketch opacity">
           <output id="sketchOpacityValue" for="sketchOpacity">50%</output>
         </label>
         <button class="fix-sketch-button" id="fixSketchButton" type="button" aria-pressed="false">Fix in place</button>
@@ -405,9 +405,19 @@
         sketch.style.top = `${(y / stageBounds.height) * 100}%`;
       }
 
+      // Size and opacity stay within the inputs' min and max (20-300 % and 10-100 %), so the sketch
+      // never disappears. While someone is typing, the value is only limited for drawing; the field
+      // itself is corrected when they leave it ("change").
+      function limitedValue(input) {
+        const value = Number(input.value);
+        const min = Number(input.min);
+        const max = Number(input.max);
+        return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : min;
+      }
+
       function updateSketchAdjustments() {
-        const size = Number(sketchSize.value);
-        const opacity = Number(sketchOpacity.value);
+        const size = limitedValue(sketchSize);
+        const opacity = limitedValue(sketchOpacity);
         sketch.style.setProperty("--sketch-scale", size / 100);
         sketch.style.opacity = opacity / 100;
         sketchSizeValue.value = `${size}%`;
@@ -423,6 +433,15 @@
 
       sketchSize.addEventListener("input", updateSketchAdjustments);
       sketchOpacity.addEventListener("input", updateSketchAdjustments);
+      for (const input of [sketchSize, sketchOpacity]) {
+        input.addEventListener("change", () => {
+          const limited = limitedValue(input);
+          if (Number(input.value) !== limited) {
+            input.value = String(limited);
+            updateSketchAdjustments();
+          }
+        });
+      }
       sketch.addEventListener("load", updateSketchAdjustments);
       window.addEventListener("resize", updateSketchAdjustments);
       updateSketchAdjustments();
@@ -898,9 +917,17 @@
             ];
             let hoveredXRControl = null;
 
+            // Opacity and size inputs, with their limits (min/max attributes in the HTML).
             const sizeInput = document.querySelector("#sketchSize");
             const opacityInput = document.querySelector("#sketchOpacity");
             const inputFor = (id) => (id.startsWith("size-") ? sizeInput : opacityInput);
+            // A −/+ button at its limit can't change anything: it is drawn dimmed.
+            function atLimit(id) {
+              if (!id.endsWith("-down") && !id.endsWith("-up")) return false;
+              const input = inputFor(id);
+              const value = Number(input.value);
+              return id.endsWith("-down") ? value <= Number(input.min) : value >= Number(input.max);
+            }
 
             function drawXRControlPanel() {
               xrControlContext.clearRect(0, 0, xrControlCanvas.width, xrControlCanvas.height);
@@ -915,11 +942,12 @@
               xrControlContext.fillText("DISTANCE", 210, 258);
 
               for (const target of xrControlTargets) {
-                const active = target.id === hoveredXRControl;
-                xrControlContext.strokeStyle = active ? "#d4f36a" : "rgba(255, 255, 255, 0.35)";
+                const dimmed = atLimit(target.id);
+                const active = target.id === hoveredXRControl && !dimmed;
+                xrControlContext.strokeStyle = active ? "#d4f36a" : dimmed ? "rgba(255, 255, 255, 0.12)" : "rgba(255, 255, 255, 0.35)";
                 xrControlContext.lineWidth = 3;
                 xrControlContext.strokeRect(target.x + 1.5, target.y + 1.5, target.width - 3, target.height - 3);
-                xrControlContext.fillStyle = active ? "#d4f36a" : "#ffffff";
+                xrControlContext.fillStyle = active ? "#d4f36a" : dimmed ? "rgba(255, 255, 255, 0.25)" : "#ffffff";
                 xrControlContext.font = target.id.endsWith("-down") || target.id.endsWith("-up")
                   ? "600 56px sans-serif"
                   : "600 22px sans-serif";
@@ -941,9 +969,12 @@
                 moveSketchDepth(id === "depth-near" ? 1 : -1);
                 return;
               }
+              // Opacity and size: steps of 10, kept within the input's min and max.
               const input = inputFor(id);
               const step = id.endsWith("up") ? 10 : -10;
-              input.value = String(Number(input.value) + step);
+              const next = Math.min(Number(input.max), Math.max(Number(input.min), Number(input.value) + step));
+              if (next === Number(input.value)) return;
+              input.value = String(next);
               input.dispatchEvent(new Event("input", { bubbles: true }));
             }
 
