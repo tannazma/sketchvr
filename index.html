@@ -765,7 +765,7 @@
                 { t: "CHOOSE SKETCH picks another image." },
                 { h: "Good to know" },
                 { t: "Your hands and pen never move the drawing." },
-                { t: "Press HELP again to close this guide." }
+                { t: "Pull the trigger to close this guide." }
               ]
             ];
             function wrapText(text, x, y, maxWidth, lineHeight) {
@@ -812,7 +812,7 @@
             );
             helpCard.name = "helpCard";
             helpCard.position.set(0.03, -0.03, -0.6);
-            helpCard.renderOrder = 20;
+            helpCard.renderOrder = 30; // drawn on top of the menu (20) and its tabs (21)
             helpCard.visible = false;
             camera.add(helpCard);
 
@@ -1215,7 +1215,14 @@
               sketchPickerOpenedAt = null;
               log("sketch picker closed: cancelled");
             });
+            // A trigger pull that starts while the guide is open only closes the guide ("select" fires on
+            // release, after the guide has already closed), so remember the guide's state at the start.
+            let guideOpenAtSelectStart = false;
+            function onSessionSelectStart() {
+              guideOpenAtSelectStart = helpCard.visible;
+            }
             function onSessionSelect(event) {
+              if (guideOpenAtSelectStart) return;
               if (!xrControlPanel.visible) return;
               const record = controllerRecords.find((candidate) => candidate.inputSource === event.inputSource);
               if (!record) return;
@@ -1224,6 +1231,7 @@
             }
 
             renderer.xr.addEventListener("sessionstart", () => {
+              renderer.xr.getSession().addEventListener("selectstart", onSessionSelectStart);
               renderer.xr.getSession().addEventListener("select", onSessionSelect);
               document.body.classList.add("xr-active");
               xrHud.appendChild(sketchControls);
@@ -1321,7 +1329,9 @@
                     }
 
                     if (pressed && !wasPressed && record) {
-                      if (control) activateXRControl(control.id);
+                      // While the guide is open (drawn on top of everything), a trigger pull only closes it.
+                      if (helpCard.visible) helpCard.visible = false;
+                      else if (control) activateXRControl(control.id);
                       else if (tabHit) setPanelHidden(false);
                       else if (helpTabHit) helpCard.visible = !helpCard.visible;
                       // CHOOSE SKETCH is handled by the session's "select" event (a file picker needs a user activation).

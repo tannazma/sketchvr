@@ -614,3 +614,31 @@ test("choosing a sketch while it is pinned keeps it pinned in the same place", a
   assert.ok(distance(before, after) < 1e-4, `the pinned sketch moved ${distance(before, after)} m`);
   assertNoErrors();
 });
+
+test("the guide is drawn on top of the menu, and any trigger pull closes it without pinning", async () => {
+  await enterHeadset();
+  await aimRightControllerAt(await namedWorld("helpTab"));
+  await pressTrigger();
+  assert.equal(await helpShown(), true, "precondition: guide open");
+  const order = await page.evaluate(() => {
+    const byName = (n) => { let f = null; window.__scene.traverse((o) => { if (o.name === n) f = o; }); return f; };
+    return { card: byName("helpCard").renderOrder, panelTab: byName("helpTab").renderOrder };
+  });
+  assert.ok(order.card > order.panelTab, "the guide card must be drawn on top of the menu and its tabs");
+  await aimRightControllerAt({ x: 0, y: 1.0, z: -1.5 });
+  await pressTrigger();
+  assert.equal(await helpShown(), false, "a trigger pull anywhere should close the guide");
+  assert.doesNotMatch(await hint(), /^Pinned/, "closing the guide must not pin the sketch");
+  // Closing the guide while aiming at CHOOSE SKETCH (hidden behind the guide) must not open the picker.
+  await aimRightControllerAt(await namedWorld("helpTab"));
+  await pressTrigger();
+  assert.equal(await helpShown(), true, "precondition: guide open again");
+  await aimRightControllerAt(await namedWorld("sketchTab"));
+  let pickerOpened = false;
+  page.once("filechooser", () => { pickerOpened = true; });
+  await pressTrigger();
+  await frames(10);
+  assert.equal(await helpShown(), false, "the trigger should close the guide");
+  assert.equal(pickerOpened, false, "closing the guide must not also open the image picker");
+  assertNoErrors();
+});
