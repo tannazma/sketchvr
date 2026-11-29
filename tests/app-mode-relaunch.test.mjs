@@ -10,6 +10,7 @@
 //   - VR comes back when the app is shown again after being hidden,
 //   - VR still starts when the first start attempt is refused,
 //   - VR still starts when cdn.jsdelivr.net can't be reached (three.js is served from the site).
+//   - CHOOSE SKETCH: while the image picker is open the app waits, then goes back into VR.
 //
 // Same requirements as vr-fixed-sketch.test.mjs: npm install and Google Chrome.
 
@@ -23,6 +24,7 @@ import { chromium } from "playwright-core";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const iwerSource = fs.readFileSync(path.join(root, "node_modules/iwer/build/iwer.min.js"), "utf8");
+const otherSketchImage = path.join(root, "icons/icon-192.png");
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".png": "image/png", ".webmanifest": "application/manifest+json", ".json": "application/json" };
 
@@ -80,6 +82,20 @@ async function openAsInstalledApp({ failFirstStarts = 0 } = {}) {
     const device = new IWER.XRDevice(IWER.metaQuest3);
     device.installRuntime({ forceInstall: true });
     window.__iwer = device;
+  });
+
+  // Let the test read the three.js scene: wrap render() to remember the scene. The app is unchanged.
+  await page.addInitScript(() => {
+    window.__THREE_DEVTOOLS__ = new EventTarget();
+    window.__THREE_DEVTOOLS__.addEventListener("observe", (event) => {
+      const renderer = event.detail;
+      if (typeof renderer?.render !== "function") return;
+      const render = renderer.render.bind(renderer);
+      renderer.render = (scene, camera) => {
+        window.__scene = scene;
+        return render(scene, camera);
+      };
+    });
   });
 
   // 2. Pretend to be the installed app: "(display-mode: standalone)" matches.
@@ -198,4 +214,41 @@ test("installed app: VR still starts when the three.js CDN can't be reached", as
   await context.route("https://cdn.jsdelivr.net/**", (route) => route.abort("internetdisconnected"));
   await openAsInstalledApp();
   await expectBackInVR(1, "Opening the app without access to cdn.jsdelivr.net");
+});
+
+const frames = (count) => page.evaluate((n) => new Promise((resolve) => {
+  let left = n;
+  const tick = () => (--left <= 0 ? resolve() : requestAnimationFrame(tick));
+  requestAnimationFrame(tick);
+}), count);
+
+test("installed app: CHOOSE SKETCH waits for the picker, then goes back into VR with the new sketch", async () => {
+  await openAsInstalledApp();
+  await expectBackInVR(1, "Opening the app");
+  await page.waitForFunction(() => window.__scene, null, { timeout: 5000 });
+  await frames(5);
+  const before = await page.evaluate(() => document.querySelector(".sketch-overlay").src);
+  // Aim the right controller at the CHOOSE SKETCH tab (emulator poses are relative to the 1.6 m head).
+  await page.evaluate(() => {
+    let tab = null;
+    window.__scene.updateMatrixWorld(true);
+    window.__scene.traverse((object) => { if (object.name === "sketchTab") tab = object; });
+    const e = tab.matrixWorld.elements;
+    const c = window.__iwer.controllers.right;
+    c.position.set(e[12], e[13] + window.__iwer.position.y, e[14] + 0.2);
+    c.quaternion.set(0, 0, 0, 1);
+  });
+  await frames(3);
+  const chooserOpened = page.waitForEvent("filechooser", { timeout: 5000 });
+  await page.evaluate(() => window.__iwer.controllers.right.updateButtonValue("trigger", 1));
+  await frames(3);
+  await page.evaluate(() => window.__iwer.controllers.right.updateButtonValue("trigger", 0));
+  const chooser = await chooserOpened;
+  // The headset may end VR while the picker is open: the app must not jump back in meanwhile.
+  await endCurrentSession();
+  await new Promise((resolve) => setTimeout(resolve, 2500));
+  assert.equal((await appState()).sessionsStarted, 1, "the app went back into VR while the picker was open");
+  await chooser.setFiles(otherSketchImage);
+  await expectBackInVR(2, "After choosing a sketch");
+  assert.notEqual(await page.evaluate(() => document.querySelector(".sketch-overlay").src), before, "the sketch should be the chosen image");
 });
