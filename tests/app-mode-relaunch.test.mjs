@@ -228,11 +228,11 @@ test("installed app: CHOOSE SKETCH waits for the picker, then goes back into VR 
   await page.waitForFunction(() => window.__scene, null, { timeout: 5000 });
   await frames(5);
   const before = await page.evaluate(() => document.querySelector(".sketch-overlay").src);
-  // Aim the right controller at the CHOOSE SKETCH tab (emulator poses are relative to the 1.6 m head).
+  // Aim the right controller at the CHOOSE SKETCH button (emulator poses are relative to the 1.6 m head).
   await page.evaluate(() => {
     let tab = null;
     window.__scene.updateMatrixWorld(true);
-    window.__scene.traverse((object) => { if (object.name === "sketchTab") tab = object; });
+    window.__scene.traverse((object) => { if (object.name === "sketchButton") tab = object; });
     const e = tab.matrixWorld.elements;
     const c = window.__iwer.controllers.right;
     c.position.set(e[12], e[13] + window.__iwer.position.y, e[14] + 0.2);

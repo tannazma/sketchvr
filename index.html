@@ -738,8 +738,13 @@
             xrControlPanel.renderOrder = 20;
             camera.add(xrControlPanel);
 
-            // Guide card: wide (opens horizontally) and large, so it reads at arm's length.
-            // Canvas 1320 x 960 px shown as 0.66 x 0.48 m, about 2000 px per metre.
+            // The menu has two views, chosen with tabs above it: CONTROLS (the buttons below) and HELP
+            // (the guide). HIDE in the same tab bar hides the whole menu. Everything is a child of
+            // xrControlPanel, so it all moves and hides together. In the HELP view the controls mesh
+            // stays (it carries the children) but is not drawn: material.visible = false.
+            let menuView = "controls";
+
+            // HELP view: the guide. Canvas 1320 x 960 px shown as 0.56 x 0.407 m (about 2360 px per metre).
             const helpCanvas = document.createElement("canvas");
             helpCanvas.width = 1320;
             helpCanvas.height = 960;
@@ -760,12 +765,11 @@
               ],
               [
                 { h: "The menu" },
-                { t: "Push the stick to move it." },
+                { t: "CONTROLS: opacity, size, distance, and CHOOSE SKETCH for another image." },
+                { t: "Push the stick to move the menu." },
                 { t: "HIDE hides it. To show it again, aim at MENU and pull the trigger, or press B or Y." },
-                { t: "CHOOSE SKETCH picks another image." },
                 { h: "Good to know" },
-                { t: "Your hands and pen never move the drawing." },
-                { t: "Pull the trigger to close this guide." }
+                { t: "Your hands and pen never move the drawing." }
               ]
             ];
             function wrapText(text, x, y, maxWidth, lineHeight) {
@@ -806,52 +810,76 @@
             });
             const helpTexture = new THREE.CanvasTexture(helpCanvas);
             helpTexture.colorSpace = THREE.SRGBColorSpace;
-            const helpCard = new THREE.Mesh(
-              new THREE.PlaneGeometry(0.66, 0.48),
+            // Same top and right edge as the controls (0.32 x 0.275 m); it is wider, so it grows to the left.
+            const helpPanel = new THREE.Mesh(
+              new THREE.PlaneGeometry(0.56, 0.407),
               new THREE.MeshBasicMaterial({ map: helpTexture, transparent: true, depthTest: false, depthWrite: false })
             );
-            helpCard.name = "helpCard";
-            helpCard.position.set(0.03, -0.03, -0.6);
-            helpCard.renderOrder = 30; // drawn on top of the menu (20) and its tabs (21)
-            helpCard.visible = false;
-            camera.add(helpCard);
+            helpPanel.name = "helpPanel";
+            helpPanel.position.set(0.16 - 0.28, 0.1375 - 0.2035, 0.001);
+            helpPanel.renderOrder = 20;
+            helpPanel.visible = false;
+            xrControlPanel.add(helpPanel);
 
-            // A small labelled tab (0.045 m tall): aim at it and pull the trigger.
+            // A labelled button (0.045 m tall): aim at it and pull the trigger. The active tab is filled.
             function makeTab(name, label, width, fontPx = 44) {
               const canvas = document.createElement("canvas");
               canvas.width = Math.round((width / 0.045) * 96);
               canvas.height = 96;
               const context = canvas.getContext("2d");
-              context.fillStyle = "rgba(16, 19, 17, 0.92)";
-              context.fillRect(2, 2, canvas.width - 4, 92);
-              context.strokeStyle = "#d4f36a";
-              context.lineWidth = 4;
-              context.strokeRect(4, 4, canvas.width - 8, 88);
-              context.fillStyle = "#d4f36a";
-              context.font = `600 ${fontPx}px sans-serif`;
-              context.textAlign = "center";
-              context.textBaseline = "middle";
-              context.fillText(label, canvas.width / 2, 48);
               const tabTexture = new THREE.CanvasTexture(canvas);
               tabTexture.colorSpace = THREE.SRGBColorSpace;
+              function draw(active) {
+                context.clearRect(0, 0, canvas.width, canvas.height);
+                context.fillStyle = active ? "#d4f36a" : "rgba(16, 19, 17, 0.92)";
+                context.fillRect(2, 2, canvas.width - 4, 92);
+                context.strokeStyle = "#d4f36a";
+                context.lineWidth = 4;
+                context.strokeRect(4, 4, canvas.width - 8, 88);
+                context.fillStyle = active ? "#101311" : "#d4f36a";
+                context.font = `600 ${fontPx}px sans-serif`;
+                context.textAlign = "center";
+                context.textBaseline = "middle";
+                context.fillText(label, canvas.width / 2, 48);
+                tabTexture.needsUpdate = true;
+              }
+              draw(false);
               const tab = new THREE.Mesh(
                 new THREE.PlaneGeometry(width, 0.045),
                 new THREE.MeshBasicMaterial({ map: tabTexture, transparent: true, depthTest: false, depthWrite: false })
               );
               tab.name = name;
               tab.renderOrder = 21;
+              tab.userData.setActive = draw;
               return tab;
             }
 
-            // Tabs on top of the menu panel (0.32 x 0.275 m): they move and hide with the panel.
-            // HELP opens and closes the guide card; CHOOSE SKETCH opens the image picker.
-            const tabRowY = 0.275 / 2 + 0.045 / 2 + 0.006;
-            const helpTab = makeTab("helpTab", "HELP", 0.12);
-            helpTab.position.set(-0.1, tabRowY, 0.001);
+            // Tab bar on top of the menu: CONTROLS and HELP on the left, HIDE on the right.
+            const tabRowY = 0.275 / 2 + 0.006 + 0.045 / 2;
+            const controlsTab = makeTab("controlsTab", "CONTROLS", 0.12, 38);
+            controlsTab.position.set(-0.1, tabRowY, 0.001);
+            xrControlPanel.add(controlsTab);
+            const helpTab = makeTab("helpTab", "HELP", 0.09);
+            helpTab.position.set(0.01, tabRowY, 0.001);
             xrControlPanel.add(helpTab);
-            const sketchTab = makeTab("sketchTab", "CHOOSE SKETCH", 0.18, 36);
-            sketchTab.position.set(0.06, tabRowY, 0.001);
-            xrControlPanel.add(sketchTab);
+            const hideTab = makeTab("hideTab", "HIDE", 0.08);
+            hideTab.position.set(0.12, tabRowY, 0.001);
+            xrControlPanel.add(hideTab);
+
+            // CHOOSE SKETCH, under the controls (CONTROLS view only): opens the image picker.
+            const sketchButton = makeTab("sketchButton", "CHOOSE SKETCH", 0.32, 40);
+            sketchButton.position.set(0, -(0.275 / 2 + 0.006 + 0.045 / 2), 0.001);
+            xrControlPanel.add(sketchButton);
+
+            function setMenuView(view) {
+              menuView = view;
+              xrControlPanel.material.visible = view === "controls";
+              sketchButton.visible = view === "controls";
+              helpPanel.visible = view === "help";
+              controlsTab.userData.setActive(view === "controls");
+              helpTab.userData.setActive(view === "help");
+              hoveredXRControl = null;
+            }
 
             // Small MENU tab, shown only while the menu is hidden: aim at it and pull the trigger.
             const menuTab = makeTab("menuTab", "MENU", 0.12);
@@ -866,10 +894,13 @@
               { id: "size-down", x: 12, y: 164, width: 188, height: 72, label: "−" },
               { id: "size-up", x: 220, y: 164, width: 188, height: 72, label: "+" },
               { id: "depth-near", x: 12, y: 284, width: 188, height: 72, label: "NEARER" },
-              { id: "depth-far", x: 220, y: 284, width: 188, height: 72, label: "FARTHER" },
-              { id: "hide", x: 312, y: 6, width: 96, height: 32, label: "HIDE" }
+              { id: "depth-far", x: 220, y: 284, width: 188, height: 72, label: "FARTHER" }
             ];
             let hoveredXRControl = null;
+
+            const sizeInput = document.querySelector("#sketchSize");
+            const opacityInput = document.querySelector("#sketchOpacity");
+            const inputFor = (id) => (id.startsWith("size-") ? sizeInput : opacityInput);
 
             function drawXRControlPanel() {
               xrControlContext.clearRect(0, 0, xrControlCanvas.width, xrControlCanvas.height);
@@ -877,12 +908,10 @@
               xrControlContext.fillRect(0, 0, xrControlCanvas.width, xrControlCanvas.height);
               xrControlContext.textAlign = "center";
               xrControlContext.textBaseline = "middle";
-              const opacity = document.querySelector("#sketchOpacity").value;
-              const size = document.querySelector("#sketchSize").value;
               xrControlContext.fillStyle = "#ffffff";
               xrControlContext.font = "600 22px sans-serif";
-              xrControlContext.fillText(`OPACITY ${opacity}%`, 210, 18);
-              xrControlContext.fillText(`SIZE ${size}%`, 210, 138);
+              xrControlContext.fillText(`OPACITY ${opacityInput.value}%`, 210, 18);
+              xrControlContext.fillText(`SIZE ${sizeInput.value}%`, 210, 138);
               xrControlContext.fillText("DISTANCE", 210, 258);
 
               for (const target of xrControlTargets) {
@@ -893,9 +922,7 @@
                 xrControlContext.fillStyle = active ? "#d4f36a" : "#ffffff";
                 xrControlContext.font = target.id.endsWith("-down") || target.id.endsWith("-up")
                   ? "600 56px sans-serif"
-                  : target.id === "hide"
-                    ? "600 18px sans-serif"
-                    : "600 22px sans-serif";
+                  : "600 22px sans-serif";
                 xrControlContext.fillText(target.label, target.x + target.width / 2, target.y + target.height / 2);
               }
               xrControlTexture.needsUpdate = true;
@@ -907,26 +934,20 @@
               menuTab.visible = hidden;
               hoveredXRControl = null;
               if (hidden) panelDrag = null;
-              // The HELP tab hides with the panel, so close the guide too (it could not be closed otherwise).
-              if (hidden) helpCard.visible = false;
             }
 
             function activateXRControl(id) {
-              if (id === "hide") {
-                setPanelHidden(true);
-                return;
-              }
               if (id.startsWith("depth-")) {
                 moveSketchDepth(id === "depth-near" ? 1 : -1);
                 return;
               }
-
-              const input = document.querySelector(id.startsWith("size-") ? "#sketchSize" : "#sketchOpacity");
+              const input = inputFor(id);
               const step = id.endsWith("up") ? 10 : -10;
               input.value = String(Number(input.value) + step);
               input.dispatchEvent(new Event("input", { bubbles: true }));
             }
 
+            setMenuView("controls");
             drawXRControlPanel();
             document.addEventListener("sketchadjust", drawXRControlPanel);
 
@@ -1215,23 +1236,15 @@
               sketchPickerOpenedAt = null;
               log("sketch picker closed: cancelled");
             });
-            // A trigger pull that starts while the guide is open only closes the guide ("select" fires on
-            // release, after the guide has already closed), so remember the guide's state at the start.
-            let guideOpenAtSelectStart = false;
-            function onSessionSelectStart() {
-              guideOpenAtSelectStart = helpCard.visible;
-            }
             function onSessionSelect(event) {
-              if (guideOpenAtSelectStart) return;
-              if (!xrControlPanel.visible) return;
+              if (!xrControlPanel.visible || menuView !== "controls") return;
               const record = controllerRecords.find((candidate) => candidate.inputSource === event.inputSource);
               if (!record) return;
               setControllerRay(record.controller);
-              if (controllerRaycaster.intersectObject(sketchTab, false)[0]) openSketchPicker();
+              if (controllerRaycaster.intersectObject(sketchButton, false)[0]) openSketchPicker();
             }
 
             renderer.xr.addEventListener("sessionstart", () => {
-              renderer.xr.getSession().addEventListener("selectstart", onSessionSelectStart);
               renderer.xr.getSession().addEventListener("select", onSessionSelect);
               document.body.classList.add("xr-active");
               xrHud.appendChild(sketchControls);
@@ -1255,6 +1268,7 @@
               overlay.visible = true;
               overlay.position.set(0, 0, 0.012);
               setPanelHidden(false);
+              setMenuView("controls");
               hoveredXRControl = null;
               drawXRControlPanel();
               reticle.visible = false;
@@ -1307,15 +1321,25 @@
                     let control = null;
                     let panelHit = null;
                     let tabHit = null;
+                    let controlsTabHit = null;
                     let helpTabHit = null;
-                    let sketchTabHit = null;
+                    let hideTabHit = null;
+                    let sketchButtonHit = null;
+                    let helpPanelHit = null;
                     if (record) {
                       setControllerRay(record.controller);
+                      // Raycasts ignore visibility, so only test what is shown in the current menu view.
                       if (xrControlPanel.visible) {
-                        panelHit = controllerRaycaster.intersectObject(xrControlPanel, false)[0] || null;
-                        control = findXRControl(panelHit);
+                        controlsTabHit = controllerRaycaster.intersectObject(controlsTab, false)[0] || null;
                         helpTabHit = controllerRaycaster.intersectObject(helpTab, false)[0] || null;
-                        sketchTabHit = controllerRaycaster.intersectObject(sketchTab, false)[0] || null;
+                        hideTabHit = controllerRaycaster.intersectObject(hideTab, false)[0] || null;
+                        if (menuView === "controls") {
+                          panelHit = controllerRaycaster.intersectObject(xrControlPanel, false)[0] || null;
+                          control = findXRControl(panelHit);
+                          sketchButtonHit = controllerRaycaster.intersectObject(sketchButton, false)[0] || null;
+                        } else {
+                          helpPanelHit = controllerRaycaster.intersectObject(helpPanel, false)[0] || null;
+                        }
                       }
                       if (menuTab.visible) {
                         tabHit = controllerRaycaster.intersectObject(menuTab, false)[0] || null;
@@ -1329,14 +1353,14 @@
                     }
 
                     if (pressed && !wasPressed && record) {
-                      // While the guide is open (drawn on top of everything), a trigger pull only closes it.
-                      if (helpCard.visible) helpCard.visible = false;
-                      else if (control) activateXRControl(control.id);
+                      if (control) activateXRControl(control.id);
                       else if (tabHit) setPanelHidden(false);
-                      else if (helpTabHit) helpCard.visible = !helpCard.visible;
+                      else if (controlsTabHit) setMenuView("controls");
+                      else if (helpTabHit) setMenuView("help");
+                      else if (hideTabHit) setPanelHidden(true);
                       // CHOOSE SKETCH is handled by the session's "select" event (a file picker needs a user activation).
-                      else if (sketchTabHit) { /* handled in onSessionSelect */ }
-                      else if (!isFixed && !panelHit) togglePlacement();
+                      else if (sketchButtonHit) { /* handled in onSessionSelect */ }
+                      else if (!isFixed && !panelHit && !helpPanelHit) togglePlacement();
                     }
                     // A (right) or X (left) toggles: pins where you aim, or releases.
                     const faceDown = Boolean(inputSource.gamepad.buttons[faceButtonIndex]?.pressed);
@@ -1353,7 +1377,7 @@
                     const gripDown = Boolean(inputSource.gamepad.buttons[gripButtonIndex]?.pressed);
                     const gripWasDown = previousGripStates.get(inputSource) || false;
                     if (record && xrControlPanel.visible) {
-                      if (gripDown && !gripWasDown && panelHit && !control && (!panelDrag || !panelDrag.record.inputSource)) {
+                      if (gripDown && !gripWasDown && ((panelHit && !control) || helpPanelHit) && (!panelDrag || !panelDrag.record.inputSource)) {
                         startPanelDrag(record);
                       }
                       if (panelDrag && panelDrag.record === record) {

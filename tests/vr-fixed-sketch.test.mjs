@@ -431,29 +431,50 @@ test("the MENU tab shows the hidden menu again, without pinning the sketch", asy
   assertNoErrors();
 });
 
-// Is the guide card shown? Looks it up by name.
-const helpShown = () => page.evaluate(() => {
+// Is the HELP view of the menu (the guide) drawn?
+const helpShown = () => namedDrawn("helpPanel");
+
+// Are the CONTROLS of the menu drawn? (In the HELP view the controls mesh stays but isn't drawn.)
+const controlsShown = () => page.evaluate(() => {
   let found = null;
-  window.__scene.traverse((object) => { if (object.name === "helpCard") found = object; });
-  return found.visible;
+  window.__scene.traverse((object) => {
+    const p = object.geometry?.parameters;
+    if (!found && object.isMesh && p && Math.abs(p.width - 0.32) < 1e-6 && Math.abs(p.height - 0.275) < 1e-6) found = object;
+  });
+  let drawn = found.material.visible;
+  for (let object = found; object; object = object.parent) drawn = drawn && object.visible;
+  return drawn;
 });
 
-test("the HELP tab on the menu opens and closes the guide without pinning", async () => {
+test("the HELP tab shows the guide in the menu, and CONTROLS goes back, without pinning", async () => {
   await enterHeadset();
-  assert.equal(await helpShown(), false, "precondition: guide closed");
-  const target = await page.evaluate(() => {
-    let found = null;
-    window.__scene.updateMatrixWorld(true);
-    window.__scene.traverse((object) => { if (object.name === "helpTab") found = object; });
-    const e = found.matrixWorld.elements;
-    return { x: e[12], y: e[13], z: e[14] };
-  });
-  await aimRightControllerAt(target);
+  assert.equal(await helpShown(), false, "precondition: the menu shows its controls");
+  assert.equal(await controlsShown(), true, "precondition: the menu shows its controls");
+  await aimRightControllerAt(await namedWorld("helpTab"));
   await pressTrigger();
-  assert.equal(await helpShown(), true, "HELP tab should open the guide");
+  assert.equal(await helpShown(), true, "HELP should show the guide");
+  assert.equal(await controlsShown(), false, "HELP should show the guide instead of the controls");
+  assert.equal(await namedDrawn("sketchButton"), false, "CHOOSE SKETCH belongs to the CONTROLS view");
   assert.doesNotMatch(await hint(), /^Pinned/, "the HELP tab must not pin the sketch");
+  await pressTrigger(); // HELP again: stays on the guide
+  assert.equal(await helpShown(), true, "HELP again should keep showing the guide");
+  await aimRightControllerAt(await namedWorld("controlsTab"));
   await pressTrigger();
-  assert.equal(await helpShown(), false, "HELP tab again should close the guide");
+  assert.equal(await helpShown(), false, "CONTROLS should hide the guide");
+  assert.equal(await controlsShown(), true, "CONTROLS should show the controls again");
+  assert.equal(await namedDrawn("sketchButton"), true, "CHOOSE SKETCH should be back");
+  assert.doesNotMatch(await hint(), /^Pinned/, "the CONTROLS tab must not pin the sketch");
+  assertNoErrors();
+});
+
+test("a trigger pull on the guide does not pin the sketch", async () => {
+  await enterHeadset();
+  await aimRightControllerAt(await namedWorld("helpTab"));
+  await pressTrigger();
+  await aimRightControllerAt(await namedWorld("helpPanel"));
+  await pressTrigger();
+  assert.doesNotMatch(await hint(), /^Pinned/, "pulling the trigger on the guide must not pin the sketch");
+  assert.equal(await helpShown(), true, "the guide should stay open");
   assertNoErrors();
 });
 
@@ -480,7 +501,7 @@ test("A button pins and releases the sketch, so it follows the view again", asyn
   assertNoErrors();
 });
 
-// World position of a named object (helpTab, sketchTab, menuTab, helpCard).
+// World position of a named object (controlsTab, helpTab, hideTab, sketchButton, helpPanel, menuTab).
 const namedWorld = (name) => page.evaluate((n) => {
   let found = null;
   window.__scene.updateMatrixWorld(true);
@@ -498,37 +519,43 @@ const namedDrawn = (name) => page.evaluate((n) => {
   return drawn;
 }, name);
 
-test("HELP and CHOOSE SKETCH are tabs on top of the menu and move with it", async () => {
+test("the tab bar sits on top of the menu, CHOOSE SKETCH under it, and they move with the menu", async () => {
   await enterHeadset();
   const panelBefore = await panelWorld();
-  const helpBefore = await namedWorld("helpTab");
-  const sketchBefore = await namedWorld("sketchTab");
-  assert.ok(helpBefore.y > panelBefore.y + 0.13 && sketchBefore.y > panelBefore.y + 0.13, "tabs should sit on top of the menu");
-  assert.ok(Math.abs(helpBefore.z - panelBefore.z) < 0.01, "HELP tab should be next to the menu, not in front of the face");
+  for (const name of ["controlsTab", "helpTab", "hideTab"]) {
+    const tab = await namedWorld(name);
+    assert.ok(tab.y > panelBefore.y + 0.13, `${name} should sit on top of the menu`);
+    assert.ok(Math.abs(tab.z - panelBefore.z) < 0.01, `${name} should be part of the menu, not in front of the face`);
+  }
+  const buttonBefore = await namedWorld("sketchButton");
+  assert.ok(buttonBefore.y < panelBefore.y - 0.13, "CHOOSE SKETCH should sit under the menu");
   await page.evaluate(() => window.__iwer.controllers.right.updateAxes("thumbstick", 1, 0));
   await frames(30);
   await page.evaluate(() => window.__iwer.controllers.right.updateAxes("thumbstick", 0, 0));
   await frames(3);
   const panelAfter = await panelWorld();
-  const helpAfter = await namedWorld("helpTab");
+  const buttonAfter = await namedWorld("sketchButton");
   assert.ok(distance(panelBefore, panelAfter) > 0.05, "precondition: the menu moved");
-  assert.ok(Math.abs(distance(helpAfter, panelAfter) - distance(helpBefore, panelBefore)) < 1e-4, "HELP tab should move with the menu");
+  assert.ok(Math.abs(distance(buttonAfter, panelAfter) - distance(buttonBefore, panelBefore)) < 1e-4, "CHOOSE SKETCH should move with the menu");
   assertNoErrors();
 });
 
-test("hiding the menu hides its tabs and closes the guide", async () => {
+test("HIDE in the tab bar hides the whole menu, also from the HELP view", async () => {
   await enterHeadset();
-  const help = await namedWorld("helpTab");
-  await aimRightControllerAt(help);
+  await aimRightControllerAt(await namedWorld("helpTab"));
   await pressTrigger();
-  assert.equal(await helpShown(), true, "precondition: guide open");
+  assert.equal(await helpShown(), true, "precondition: guide shown");
+  await aimRightControllerAt(await namedWorld("hideTab"));
+  await pressTrigger();
+  assert.equal(await panelShown(), false, "HIDE should hide the menu");
+  for (const name of ["controlsTab", "helpTab", "hideTab", "sketchButton", "helpPanel"]) {
+    assert.equal(await namedDrawn(name), false, `${name} should hide with the menu`);
+  }
+  assert.equal(await namedDrawn("menuTab"), true, "the MENU tab should appear");
+  await pressTrigger(); // where HIDE was: nothing there any more
+  assert.equal(await panelShown(), false, "a hidden tab must not react");
   await pressB();
-  assert.equal(await panelShown(), false, "B should hide the menu");
-  assert.equal(await namedDrawn("helpTab"), false, "HELP tab should hide with the menu");
-  assert.equal(await namedDrawn("sketchTab"), false, "CHOOSE SKETCH tab should hide with the menu");
-  assert.equal(await helpShown(), false, "hiding the menu should close the guide");
-  await pressTrigger(); // where the HELP tab was: must not open the guide
-  assert.equal(await helpShown(), false, "a hidden HELP tab must not open the guide");
+  assert.equal(await panelShown(), true, "B should show the menu again");
   assertNoErrors();
 });
 
@@ -572,7 +599,7 @@ const sketchTexturePixel = () => page.evaluate(() => {
 
 // Aim at CHOOSE SKETCH, pull the trigger and pick the given file.
 async function chooseSketchInVR(file) {
-  await aimRightControllerAt(await namedWorld("sketchTab"));
+  await aimRightControllerAt(await namedWorld("sketchButton"));
   const chooserOpened = page.waitForEvent("filechooser", { timeout: 5000 });
   await pressTrigger();
   await (await chooserOpened).setFiles(file);
@@ -612,33 +639,5 @@ test("choosing a sketch while it is pinned keeps it pinned in the same place", a
   assert.match(await hint(), /^Pinned/, "the sketch should stay pinned");
   const after = await sketchPosition();
   assert.ok(distance(before, after) < 1e-4, `the pinned sketch moved ${distance(before, after)} m`);
-  assertNoErrors();
-});
-
-test("the guide is drawn on top of the menu, and any trigger pull closes it without pinning", async () => {
-  await enterHeadset();
-  await aimRightControllerAt(await namedWorld("helpTab"));
-  await pressTrigger();
-  assert.equal(await helpShown(), true, "precondition: guide open");
-  const order = await page.evaluate(() => {
-    const byName = (n) => { let f = null; window.__scene.traverse((o) => { if (o.name === n) f = o; }); return f; };
-    return { card: byName("helpCard").renderOrder, panelTab: byName("helpTab").renderOrder };
-  });
-  assert.ok(order.card > order.panelTab, "the guide card must be drawn on top of the menu and its tabs");
-  await aimRightControllerAt({ x: 0, y: 1.0, z: -1.5 });
-  await pressTrigger();
-  assert.equal(await helpShown(), false, "a trigger pull anywhere should close the guide");
-  assert.doesNotMatch(await hint(), /^Pinned/, "closing the guide must not pin the sketch");
-  // Closing the guide while aiming at CHOOSE SKETCH (hidden behind the guide) must not open the picker.
-  await aimRightControllerAt(await namedWorld("helpTab"));
-  await pressTrigger();
-  assert.equal(await helpShown(), true, "precondition: guide open again");
-  await aimRightControllerAt(await namedWorld("sketchTab"));
-  let pickerOpened = false;
-  page.once("filechooser", () => { pickerOpened = true; });
-  await pressTrigger();
-  await frames(10);
-  assert.equal(await helpShown(), false, "the trigger should close the guide");
-  assert.equal(pickerOpened, false, "closing the guide must not also open the image picker");
   assertNoErrors();
 });
