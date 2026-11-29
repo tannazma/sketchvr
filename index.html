@@ -794,43 +794,56 @@
             helpCard.visible = false;
             camera.add(helpCard);
 
-            // A small labelled tab (0.045 m tall): aim at it and pull the trigger.
-            function makeTab(name, label, width) {
-              const canvas = document.createElement("canvas");
-              canvas.width = Math.round((width / 0.045) * 96);
-              canvas.height = 96;
-              const context = canvas.getContext("2d");
-              context.fillStyle = "rgba(16, 19, 17, 0.92)";
-              context.fillRect(2, 2, canvas.width - 4, 92);
-              context.strokeStyle = "#d4f36a";
-              context.lineWidth = 4;
-              context.strokeRect(4, 4, canvas.width - 8, 88);
-              context.fillStyle = "#d4f36a";
-              context.font = "600 44px sans-serif";
-              context.textAlign = "center";
-              context.textBaseline = "middle";
-              context.fillText(label, canvas.width / 2, 48);
-              const tabTexture = new THREE.CanvasTexture(canvas);
-              tabTexture.colorSpace = THREE.SRGBColorSpace;
-              const tab = new THREE.Mesh(
-                new THREE.PlaneGeometry(width, 0.045),
-                new THREE.MeshBasicMaterial({ map: tabTexture, transparent: true, depthTest: false, depthWrite: false })
-              );
-              tab.name = name;
-              tab.renderOrder = 21;
-              return tab;
-            }
-
-            // Tabs on top of the menu panel (0.32 x 0.275 m): they move and hide with the panel.
-            // HELP opens and closes the guide card.
-            const tabRowY = 0.275 / 2 + 0.045 / 2 + 0.006;
-            const helpTab = makeTab("helpTab", "HELP", 0.12);
-            helpTab.position.set(-0.1, tabRowY, 0.001);
-            xrControlPanel.add(helpTab);
+            // HELP tab in the top-left of the view: always visible, opens and closes the guide card.
+            const helpTabCanvas = document.createElement("canvas");
+            helpTabCanvas.width = 256;
+            helpTabCanvas.height = 96;
+            const helpTabContext = helpTabCanvas.getContext("2d");
+            helpTabContext.fillStyle = "rgba(16, 19, 17, 0.92)";
+            helpTabContext.fillRect(2, 2, 252, 92);
+            helpTabContext.strokeStyle = "#d4f36a";
+            helpTabContext.lineWidth = 4;
+            helpTabContext.strokeRect(4, 4, 248, 88);
+            helpTabContext.fillStyle = "#d4f36a";
+            helpTabContext.font = "600 44px sans-serif";
+            helpTabContext.textAlign = "center";
+            helpTabContext.textBaseline = "middle";
+            helpTabContext.fillText("HELP", 128, 48);
+            const helpTabTexture = new THREE.CanvasTexture(helpTabCanvas);
+            helpTabTexture.colorSpace = THREE.SRGBColorSpace;
+            const helpTab = new THREE.Mesh(
+              new THREE.PlaneGeometry(0.12, 0.045),
+              new THREE.MeshBasicMaterial({ map: helpTabTexture, transparent: true, depthTest: false, depthWrite: false })
+            );
+            helpTab.name = "helpTab";
+            helpTab.position.set(-0.32, 0.25, -0.5);
+            helpTab.renderOrder = 21;
+            camera.add(helpTab);
 
             // Small MENU tab, shown only while the menu is hidden: aim at it and pull the trigger.
-            const menuTab = makeTab("menuTab", "MENU", 0.12);
+            const menuTabCanvas = document.createElement("canvas");
+            menuTabCanvas.width = 256;
+            menuTabCanvas.height = 96;
+            const menuTabContext = menuTabCanvas.getContext("2d");
+            menuTabContext.fillStyle = "rgba(16, 19, 17, 0.92)";
+            menuTabContext.fillRect(2, 2, 252, 92);
+            menuTabContext.strokeStyle = "#d4f36a";
+            menuTabContext.lineWidth = 4;
+            menuTabContext.strokeRect(4, 4, 248, 88);
+            menuTabContext.fillStyle = "#d4f36a";
+            menuTabContext.font = "600 44px sans-serif";
+            menuTabContext.textAlign = "center";
+            menuTabContext.textBaseline = "middle";
+            menuTabContext.fillText("MENU", 128, 48);
+            const menuTabTexture = new THREE.CanvasTexture(menuTabCanvas);
+            menuTabTexture.colorSpace = THREE.SRGBColorSpace;
+            const menuTab = new THREE.Mesh(
+              new THREE.PlaneGeometry(0.12, 0.045),
+              new THREE.MeshBasicMaterial({ map: menuTabTexture, transparent: true, depthTest: false, depthWrite: false })
+            );
+            menuTab.name = "menuTab";
             menuTab.position.set(0.2, -0.22, -0.5);
+            menuTab.renderOrder = 21;
             menuTab.visible = false;
             camera.add(menuTab);
 
@@ -882,8 +895,6 @@
               menuTab.visible = hidden;
               hoveredXRControl = null;
               if (hidden) panelDrag = null;
-              // The HELP tab hides with the panel, so close the guide too (it could not be closed otherwise).
-              if (hidden) helpCard.visible = false;
             }
 
             function activateXRControl(id) {
@@ -1243,11 +1254,11 @@
                       if (xrControlPanel.visible) {
                         panelHit = controllerRaycaster.intersectObject(xrControlPanel, false)[0] || null;
                         control = findXRControl(panelHit);
-                        helpTabHit = controllerRaycaster.intersectObject(helpTab, false)[0] || null;
                       }
                       if (menuTab.visible) {
                         tabHit = controllerRaycaster.intersectObject(menuTab, false)[0] || null;
                       }
+                      helpTabHit = controllerRaycaster.intersectObject(helpTab, false)[0] || null;
                       const nextHovered = control?.id || null;
                       if (nextHovered !== hoveredXRControl) {
                         hoveredXRControl = nextHovered;

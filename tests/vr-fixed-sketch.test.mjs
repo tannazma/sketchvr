@@ -434,7 +434,7 @@ const helpShown = () => page.evaluate(() => {
   return found.visible;
 });
 
-test("the HELP tab on the menu opens and closes the guide without pinning", async () => {
+test("the HELP tab on the right opens and closes the guide without pinning", async () => {
   await enterHeadset();
   assert.equal(await helpShown(), false, "precondition: guide closed");
   const target = await page.evaluate(() => {
@@ -473,55 +473,5 @@ test("A button pins and releases the sketch, so it follows the view again", asyn
   await frames(5);
   const after = await sketchPosition();
   assert.ok(distance(before, after) > 0.05, "after releasing, the sketch should follow the aiming controller");
-  assertNoErrors();
-});
-
-// World position of a named object (helpTab, menuTab, helpCard).
-const namedWorld = (name) => page.evaluate((n) => {
-  let found = null;
-  window.__scene.updateMatrixWorld(true);
-  window.__scene.traverse((object) => { if (object.name === n) found = object; });
-  const e = found.matrixWorld.elements;
-  return { x: e[12], y: e[13], z: e[14] };
-}, name);
-
-// Is a named object actually drawn (it and all its parents visible)?
-const namedDrawn = (name) => page.evaluate((n) => {
-  let found = null;
-  window.__scene.traverse((object) => { if (object.name === n) found = object; });
-  let drawn = true;
-  for (let object = found; object; object = object.parent) drawn = drawn && object.visible;
-  return drawn;
-}, name);
-
-test("the HELP tab sits on top of the menu and moves with it", async () => {
-  await enterHeadset();
-  const panelBefore = await panelWorld();
-  const helpBefore = await namedWorld("helpTab");
-  assert.ok(helpBefore.y > panelBefore.y + 0.13, "HELP tab should sit on top of the menu");
-  assert.ok(Math.abs(helpBefore.z - panelBefore.z) < 0.01, "HELP tab should be next to the menu, not in front of the face");
-  await page.evaluate(() => window.__iwer.controllers.right.updateAxes("thumbstick", 1, 0));
-  await frames(30);
-  await page.evaluate(() => window.__iwer.controllers.right.updateAxes("thumbstick", 0, 0));
-  await frames(3);
-  const panelAfter = await panelWorld();
-  const helpAfter = await namedWorld("helpTab");
-  assert.ok(distance(panelBefore, panelAfter) > 0.05, "precondition: the menu moved");
-  assert.ok(Math.abs(distance(helpAfter, panelAfter) - distance(helpBefore, panelBefore)) < 1e-4, "HELP tab should move with the menu");
-  assertNoErrors();
-});
-
-test("hiding the menu hides its tabs and closes the guide", async () => {
-  await enterHeadset();
-  const help = await namedWorld("helpTab");
-  await aimRightControllerAt(help);
-  await pressTrigger();
-  assert.equal(await helpShown(), true, "precondition: guide open");
-  await pressB();
-  assert.equal(await panelShown(), false, "B should hide the menu");
-  assert.equal(await namedDrawn("helpTab"), false, "HELP tab should hide with the menu");
-  assert.equal(await helpShown(), false, "hiding the menu should close the guide");
-  await pressTrigger(); // where the HELP tab was: must not open the guide
-  assert.equal(await helpShown(), false, "a hidden HELP tab must not open the guide");
   assertNoErrors();
 });
