@@ -24,7 +24,6 @@ import { chromium } from "playwright-core";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const iwerSource = fs.readFileSync(path.join(root, "node_modules/iwer/build/iwer.min.js"), "utf8");
 const sketchImage = path.join(root, "icons/icon-512.png");
-const otherSketchImage = path.join(root, "icons/icon-192.png");
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".png": "image/png", ".webmanifest": "application/manifest+json", ".json": "application/json" };
 
@@ -477,7 +476,7 @@ test("A button pins and releases the sketch, so it follows the view again", asyn
   assertNoErrors();
 });
 
-// World position of a named object (helpTab, sketchTab, menuTab, helpCard).
+// World position of a named object (helpTab, menuTab, helpCard).
 const namedWorld = (name) => page.evaluate((n) => {
   let found = null;
   window.__scene.updateMatrixWorld(true);
@@ -495,26 +494,11 @@ const namedDrawn = (name) => page.evaluate((n) => {
   return drawn;
 }, name);
 
-test("CHOOSE SKETCH on the menu opens the image picker and swaps the sketch in VR", async () => {
-  await enterHeadset();
-  const before = await page.evaluate(() => document.querySelector(".sketch-overlay").src);
-  await aimRightControllerAt(await namedWorld("sketchTab"));
-  const chooserOpened = page.waitForEvent("filechooser", { timeout: 5000 });
-  await pressTrigger();
-  const chooser = await chooserOpened;
-  assert.doesNotMatch(await hint(), /^Pinned/, "CHOOSE SKETCH must not pin the sketch");
-  await chooser.setFiles(otherSketchImage);
-  await page.waitForFunction((old) => document.querySelector(".sketch-overlay").src !== old, before, { timeout: 5000 });
-  assert.equal(await page.evaluate(() => document.body.classList.contains("xr-active")), true, "should still be in VR");
-  assertNoErrors();
-});
-
-test("HELP and CHOOSE SKETCH are tabs on top of the menu and move with it", async () => {
+test("the HELP tab sits on top of the menu and moves with it", async () => {
   await enterHeadset();
   const panelBefore = await panelWorld();
   const helpBefore = await namedWorld("helpTab");
-  const sketchBefore = await namedWorld("sketchTab");
-  assert.ok(helpBefore.y > panelBefore.y + 0.13 && sketchBefore.y > panelBefore.y + 0.13, "tabs should sit on top of the menu");
+  assert.ok(helpBefore.y > panelBefore.y + 0.13, "HELP tab should sit on top of the menu");
   assert.ok(Math.abs(helpBefore.z - panelBefore.z) < 0.01, "HELP tab should be next to the menu, not in front of the face");
   await page.evaluate(() => window.__iwer.controllers.right.updateAxes("thumbstick", 1, 0));
   await frames(30);
@@ -536,7 +520,6 @@ test("hiding the menu hides its tabs and closes the guide", async () => {
   await pressB();
   assert.equal(await panelShown(), false, "B should hide the menu");
   assert.equal(await namedDrawn("helpTab"), false, "HELP tab should hide with the menu");
-  assert.equal(await namedDrawn("sketchTab"), false, "CHOOSE SKETCH tab should hide with the menu");
   assert.equal(await helpShown(), false, "hiding the menu should close the guide");
   await pressTrigger(); // where the HELP tab was: must not open the guide
   assert.equal(await helpShown(), false, "a hidden HELP tab must not open the guide");

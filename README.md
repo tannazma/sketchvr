@@ -29,7 +29,6 @@ The same guide is in the headset: press the **HELP** tab on top of the menu.
 | Hide the menu | Press **HIDE**. |
 | Show the menu again | Aim at the **MENU** tab and pull the trigger, or press **B** (right) or **Y** (left). |
 | Open or close the guide | Aim at the **HELP** tab on top of the menu and pull the trigger. |
-| Choose another sketch | Aim at the **CHOOSE SKETCH** tab on top of the menu and pull the trigger, then pick an image. |
 
 Hands and pens never move the drawing. Once locked, the sketch only moves while you hold the side button and push the stick.
 
