@@ -69,6 +69,8 @@ beforeEach(async () => {
   page.on("pageerror", (error) => pageErrors.push(error.message));
   page.on("console", (message) => {
     if (message.type() === "error") pageErrors.push(message.text());
+    // WebGL reports a failed texture upload as a warning, e.g. "GL_INVALID_VALUE: glTexSubImage2D ...".
+    if (message.type() === "warning" && /GL_INVALID/.test(message.text())) pageErrors.push(message.text());
   });
 
   // 1. Emulated Quest 3 runtime (overrides any native WebXR, as the extension does).
@@ -85,6 +87,7 @@ beforeEach(async () => {
     window.__THREE_DEVTOOLS__.addEventListener("observe", (event) => {
       const renderer = event.detail;
       if (typeof renderer?.render !== "function") return;
+      window.__renderer = renderer;
       const render = renderer.render.bind(renderer);
       renderer.render = (scene, camera) => {
         window.__scene = scene;
@@ -124,7 +127,7 @@ const sketchPosition = () => page.evaluate(() => {
   window.__scene.traverse((object) => {
     if (found || !object.isMesh) return;
     const map = object.material?.map;
-    if (map?.image?.tagName === "IMG" && object.geometry.type === "PlaneGeometry") found = object;
+    if (object.name === "sketch" || (map?.image?.tagName === "IMG" && object.geometry.type === "PlaneGeometry")) found = object;
   });
   if (!found) return null;
   const e = found.matrixWorld.elements;
@@ -495,20 +498,6 @@ const namedDrawn = (name) => page.evaluate((n) => {
   return drawn;
 }, name);
 
-test("CHOOSE SKETCH on the menu opens the image picker and swaps the sketch in VR", async () => {
-  await enterHeadset();
-  const before = await page.evaluate(() => document.querySelector(".sketch-overlay").src);
-  await aimRightControllerAt(await namedWorld("sketchTab"));
-  const chooserOpened = page.waitForEvent("filechooser", { timeout: 5000 });
-  await pressTrigger();
-  const chooser = await chooserOpened;
-  assert.doesNotMatch(await hint(), /^Pinned/, "CHOOSE SKETCH must not pin the sketch");
-  await chooser.setFiles(otherSketchImage);
-  await page.waitForFunction((old) => document.querySelector(".sketch-overlay").src !== old, before, { timeout: 5000 });
-  assert.equal(await page.evaluate(() => document.body.classList.contains("xr-active")), true, "should still be in VR");
-  assertNoErrors();
-});
-
 test("HELP and CHOOSE SKETCH are tabs on top of the menu and move with it", async () => {
   await enterHeadset();
   const panelBefore = await panelWorld();
@@ -540,5 +529,88 @@ test("hiding the menu hides its tabs and closes the guide", async () => {
   assert.equal(await helpShown(), false, "hiding the menu should close the guide");
   await pressTrigger(); // where the HELP tab was: must not open the guide
   assert.equal(await helpShown(), false, "a hidden HELP tab must not open the guide");
+  assertNoErrors();
+});
+
+// A realistic photo: a 4000 x 3000 JPEG, solid red, made in the browser (no file in the repo).
+async function bigRedPhoto() {
+  const base64 = await page.evaluate(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 4000;
+    canvas.height = 3000;
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#ff0000";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.8).split(",")[1];
+  });
+  return { name: "photo.jpg", mimeType: "image/jpeg", buffer: Buffer.from(base64, "base64") };
+}
+
+// The colour the GPU really holds at the centre of the sketch texture (not the <img> on the page).
+const sketchTexturePixel = () => page.evaluate(() => {
+  let sketchMesh = null;
+  window.__scene.traverse((object) => {
+    if (sketchMesh || !object.isMesh) return;
+    if (object.name === "sketch" || object.material?.map?.image?.tagName === "IMG") sketchMesh = object;
+  });
+  const texture = sketchMesh.material.map;
+  const gl = window.__renderer.getContext();
+  const webglTexture = window.__renderer.properties.get(texture).__webglTexture;
+  if (!webglTexture) return null;
+  const width = texture.image.naturalWidth || texture.image.width;
+  const height = texture.image.naturalHeight || texture.image.height;
+  const previous = gl.getParameter(gl.FRAMEBUFFER_BINDING);
+  const framebuffer = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, webglTexture, 0);
+  const pixel = new Uint8Array(4);
+  gl.readPixels(Math.floor(width / 2), Math.floor(height / 2), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, previous);
+  gl.deleteFramebuffer(framebuffer);
+  return { r: pixel[0], g: pixel[1], b: pixel[2] };
+});
+
+// Aim at CHOOSE SKETCH, pull the trigger and pick the given file.
+async function chooseSketchInVR(file) {
+  await aimRightControllerAt(await namedWorld("sketchTab"));
+  const chooserOpened = page.waitForEvent("filechooser", { timeout: 5000 });
+  await pressTrigger();
+  await (await chooserOpened).setFiles(file);
+  await page.waitForFunction(() => document.querySelector(".sketch-overlay").src.startsWith("blob:"), null, { timeout: 5000 });
+  await frames(20);
+}
+
+test("CHOOSE SKETCH shows a large photo in VR (what the GPU draws, not just the page image)", async () => {
+  await enterHeadset();
+  await chooseSketchInVR(await bigRedPhoto());
+  const pixel = await sketchTexturePixel();
+  assert.ok(pixel, "the sketch texture should be on the GPU");
+  assert.ok(pixel.r > 200 && pixel.g < 60 && pixel.b < 60, `VR should draw the chosen red photo, got rgb(${pixel?.r}, ${pixel?.g}, ${pixel?.b})`);
+  assert.doesNotMatch(await hint(), /^Pinned/, "CHOOSE SKETCH must not pin the sketch");
+  assertNoErrors();
+});
+
+test("after choosing a sketch in VR, the buttons still work", async () => {
+  await enterHeadset();
+  await chooseSketchInVR(await bigRedPhoto());
+  await aimRightControllerAt({ x: 0, y: 1.0, z: -1.5 });
+  await pressB();
+  assert.equal(await panelShown(), false, "B should still hide the menu");
+  await pressB();
+  assert.equal(await panelShown(), true, "B should still show the menu");
+  await pressA();
+  assert.match(await hint(), /^Pinned/, "A should still pin the sketch");
+  assertNoErrors();
+});
+
+test("choosing a sketch while it is pinned keeps it pinned in the same place", async () => {
+  await enterHeadset();
+  await pressA();
+  assert.match(await hint(), /^Pinned/, "precondition: pinned");
+  const before = await sketchPosition();
+  await chooseSketchInVR(await bigRedPhoto());
+  assert.match(await hint(), /^Pinned/, "the sketch should stay pinned");
+  const after = await sketchPosition();
+  assert.ok(distance(before, after) < 1e-4, `the pinned sketch moved ${distance(before, after)} m`);
   assertNoErrors();
 });

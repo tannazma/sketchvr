@@ -637,6 +637,9 @@
             renderer.domElement.className = "xr-renderer";
             renderer.domElement.setAttribute("aria-hidden", "true");
             document.body.appendChild(renderer.domElement);
+            // If the headset's GPU drops the WebGL context, nothing is drawn or updated any more: say so.
+            renderer.domElement.addEventListener("webglcontextlost", () => warn("WebGL context lost"));
+            renderer.domElement.addEventListener("webglcontextrestored", () => log("WebGL context restored"));
 
             const scene = new THREE.Scene();
             const camera = new THREE.PerspectiveCamera(70, 1, 0.01, 20);
@@ -683,9 +686,26 @@
               }
             }
             await sketch.decode();
-            const texture = new THREE.Texture(sketch);
-            texture.colorSpace = THREE.SRGBColorSpace;
-            texture.needsUpdate = true;
+            // The sketch image as a GPU texture. Make a NEW texture for every new image: three.js
+            // reserves fixed-size GPU memory on a texture's first upload, so a larger image can't reuse
+            // an old texture (WebGL rejects it and the old image stays). Very large photos are scaled
+            // down to 2048 px on the longest side: plenty for tracing, and it saves headset memory.
+            function makeSketchTexture() {
+              const maxSide = 2048;
+              const scale = Math.min(1, maxSide / Math.max(sketch.naturalWidth, sketch.naturalHeight));
+              let source = sketch;
+              if (scale < 1) {
+                source = document.createElement("canvas");
+                source.width = Math.round(sketch.naturalWidth * scale);
+                source.height = Math.round(sketch.naturalHeight * scale);
+                source.getContext("2d").drawImage(sketch, 0, 0, source.width, source.height);
+              }
+              const sketchTexture = new THREE.Texture(source);
+              sketchTexture.colorSpace = THREE.SRGBColorSpace;
+              sketchTexture.needsUpdate = true;
+              return sketchTexture;
+            }
+            const texture = makeSketchTexture();
 
             const aspect = sketch.naturalWidth / sketch.naturalHeight;
             const width = Math.min(0.65, 0.65 * aspect);
@@ -699,6 +719,7 @@
               side: THREE.DoubleSide
             });
             const overlay = new THREE.Mesh(new THREE.PlaneGeometry(width, height), material);
+            overlay.name = "sketch";
             overlay.position.z = 0.012;
             placement.add(overlay);
 
@@ -914,7 +935,11 @@
               material.opacity = Math.max(0, Math.min(1, event.detail.opacity));
             });
             document.addEventListener("sketchimagechange", () => {
-              texture.needsUpdate = true;
+              const previousTexture = material.map;
+              material.map = makeSketchTexture();
+              material.needsUpdate = true;
+              previousTexture.dispose();
+              log(`sketch changed: ${sketch.naturalWidth} x ${sketch.naturalHeight} px`);
               const aspect = sketch.naturalWidth / sketch.naturalHeight;
               const width = Math.min(0.65, 0.65 * aspect);
               overlay.geometry.dispose();
