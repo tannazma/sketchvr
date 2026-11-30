@@ -784,7 +784,7 @@
               ],
               [
                 { h: "The menu" },
-                { t: "CONTROLS: opacity, size, distance, and CHOOSE SKETCH for another image." },
+                { t: "CONTROLS: opacity, size and distance. HELP: this guide." },
                 { t: "Push the stick to move the menu." },
                 { t: "HIDE hides it. To show it again, aim at MENU and pull the trigger, or press B or Y." },
                 { h: "Good to know" },
@@ -885,15 +885,10 @@
             hideTab.position.set(0.12, tabRowY, 0.001);
             xrControlPanel.add(hideTab);
 
-            // CHOOSE SKETCH, under the controls (CONTROLS view only): opens the image picker.
-            const sketchButton = makeTab("sketchButton", "CHOOSE SKETCH", 0.32, 40);
-            sketchButton.position.set(0, -(0.275 / 2 + 0.006 + 0.045 / 2), 0.001);
-            xrControlPanel.add(sketchButton);
 
             function setMenuView(view) {
               menuView = view;
               xrControlPanel.material.visible = view === "controls";
-              sketchButton.visible = view === "controls";
               helpPanel.visible = view === "help";
               controlsTab.userData.setActive(view === "controls");
               helpTab.userData.setActive(view === "help");
@@ -1243,40 +1238,7 @@
               moveSketchDepthBy(direction * depthStepPerPress);
             }
 
-            // CHOOSE SKETCH: opens the same image picker as the 2D "Choose sketch" button. Picking an
-            // image fires "sketchimagechange", which swaps the sketch in VR. A file picker may only open
-            // right after a user action, and polled gamepad buttons don't count, so it is opened from the
-            // session's "select" event (the trigger). The headset may pause or end VR while it is open.
-            const imageUploadInput = document.querySelector("#imageUpload");
-            let sketchPickerOpenedAt = null; // performance.now() while the picker is open, else null
-            function openSketchPicker() {
-              log("opening the sketch picker");
-              sketchPickerOpenedAt = performance.now();
-              try {
-                imageUploadInput.click();
-              } catch (error) {
-                sketchPickerOpenedAt = null;
-                warn(`could not open the sketch picker (${error.name}): ${error.message}`);
-              }
-            }
-            imageUploadInput.addEventListener("change", () => {
-              sketchPickerOpenedAt = null;
-              log("sketch picker closed: image chosen");
-            });
-            imageUploadInput.addEventListener("cancel", () => {
-              sketchPickerOpenedAt = null;
-              log("sketch picker closed: cancelled");
-            });
-            function onSessionSelect(event) {
-              if (!xrControlPanel.visible || menuView !== "controls") return;
-              const record = controllerRecords.find((candidate) => candidate.inputSource === event.inputSource);
-              if (!record) return;
-              setControllerRay(record.controller);
-              if (controllerRaycaster.intersectObject(sketchButton, false)[0]) openSketchPicker();
-            }
-
             renderer.xr.addEventListener("sessionstart", () => {
-              renderer.xr.getSession().addEventListener("select", onSessionSelect);
               document.body.classList.add("xr-active");
               xrHud.appendChild(sketchControls);
               if (cameraFeed.srcObject) {
@@ -1355,7 +1317,6 @@
                     let controlsTabHit = null;
                     let helpTabHit = null;
                     let hideTabHit = null;
-                    let sketchButtonHit = null;
                     let helpPanelHit = null;
                     if (record) {
                       setControllerRay(record.controller);
@@ -1367,7 +1328,6 @@
                         if (menuView === "controls") {
                           panelHit = controllerRaycaster.intersectObject(xrControlPanel, false)[0] || null;
                           control = findXRControl(panelHit);
-                          sketchButtonHit = controllerRaycaster.intersectObject(sketchButton, false)[0] || null;
                         } else {
                           helpPanelHit = controllerRaycaster.intersectObject(helpPanel, false)[0] || null;
                         }
@@ -1389,8 +1349,6 @@
                       else if (controlsTabHit) setMenuView("controls");
                       else if (helpTabHit) setMenuView("help");
                       else if (hideTabHit) setPanelHidden(true);
-                      // CHOOSE SKETCH is handled by the session's "select" event (a file picker needs a user activation).
-                      else if (sketchButtonHit) { /* handled in onSessionSelect */ }
                       else if (!isFixed && !panelHit && !helpPanelHit) togglePlacement();
                     }
                     // A (right) or X (left) toggles: pins where you aim, or releases.
@@ -1558,12 +1516,6 @@
                   log(`not starting VR (${reason}): page hidden, will start when visible`);
                   return;
                 }
-                // Don't jump back into VR while the sketch picker is open (at most 60 s, then start anyway).
-                if (sketchPickerOpenedAt !== null && performance.now() - sketchPickerOpenedAt < 60000) {
-                  log(`not starting VR (${reason}): sketch picker open, checking again in 5 s`);
-                  scheduleAutoStart(reason, 5000);
-                  return;
-                }
                 log(`starting VR (${reason}, attempt ${failedAutoStarts + 1})`);
                 if (await startXRSession({ silent: true })) {
                   failedAutoStarts = 0;
@@ -1578,11 +1530,6 @@
               document.addEventListener("visibilitychange", () => {
                 if (document.visibilityState === "visible" && !renderer.xr.isPresenting) scheduleAutoStart("app visible again", 500);
               });
-              for (const type of ["change", "cancel"]) {
-                imageUploadInput.addEventListener(type, () => {
-                  if (!renderer.xr.isPresenting) scheduleAutoStart("sketch picker closed", 500);
-                });
-              }
               autoStartVR("app opened");
             }
 

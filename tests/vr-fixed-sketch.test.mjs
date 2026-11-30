@@ -24,7 +24,6 @@ import { chromium } from "playwright-core";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const iwerSource = fs.readFileSync(path.join(root, "node_modules/iwer/build/iwer.min.js"), "utf8");
 const sketchImage = path.join(root, "icons/icon-512.png");
-const otherSketchImage = path.join(root, "icons/icon-192.png");
 
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".png": "image/png", ".webmanifest": "application/manifest+json", ".json": "application/json" };
 
@@ -454,7 +453,6 @@ test("the HELP tab shows the guide in the menu, and CONTROLS goes back, without 
   await pressTrigger();
   assert.equal(await helpShown(), true, "HELP should show the guide");
   assert.equal(await controlsShown(), false, "HELP should show the guide instead of the controls");
-  assert.equal(await namedDrawn("sketchButton"), false, "CHOOSE SKETCH belongs to the CONTROLS view");
   assert.doesNotMatch(await hint(), /^Pinned/, "the HELP tab must not pin the sketch");
   await pressTrigger(); // HELP again: stays on the guide
   assert.equal(await helpShown(), true, "HELP again should keep showing the guide");
@@ -462,7 +460,6 @@ test("the HELP tab shows the guide in the menu, and CONTROLS goes back, without 
   await pressTrigger();
   assert.equal(await helpShown(), false, "CONTROLS should hide the guide");
   assert.equal(await controlsShown(), true, "CONTROLS should show the controls again");
-  assert.equal(await namedDrawn("sketchButton"), true, "CHOOSE SKETCH should be back");
   assert.doesNotMatch(await hint(), /^Pinned/, "the CONTROLS tab must not pin the sketch");
   assertNoErrors();
 });
@@ -501,7 +498,7 @@ test("A button pins and releases the sketch, so it follows the view again", asyn
   assertNoErrors();
 });
 
-// World position of a named object (controlsTab, helpTab, hideTab, sketchButton, helpPanel, menuTab).
+// World position of a named object (controlsTab, helpTab, hideTab, helpPanel, menuTab).
 const namedWorld = (name) => page.evaluate((n) => {
   let found = null;
   window.__scene.updateMatrixWorld(true);
@@ -519,7 +516,7 @@ const namedDrawn = (name) => page.evaluate((n) => {
   return drawn;
 }, name);
 
-test("the tab bar sits on top of the menu, CHOOSE SKETCH under it, and they move with the menu", async () => {
+test("the tab bar sits on top of the menu and moves with it", async () => {
   await enterHeadset();
   const panelBefore = await panelWorld();
   for (const name of ["controlsTab", "helpTab", "hideTab"]) {
@@ -527,16 +524,15 @@ test("the tab bar sits on top of the menu, CHOOSE SKETCH under it, and they move
     assert.ok(tab.y > panelBefore.y + 0.13, `${name} should sit on top of the menu`);
     assert.ok(Math.abs(tab.z - panelBefore.z) < 0.01, `${name} should be part of the menu, not in front of the face`);
   }
-  const buttonBefore = await namedWorld("sketchButton");
-  assert.ok(buttonBefore.y < panelBefore.y - 0.13, "CHOOSE SKETCH should sit under the menu");
+  const helpBefore = await namedWorld("helpTab");
   await page.evaluate(() => window.__iwer.controllers.right.updateAxes("thumbstick", 1, 0));
   await frames(30);
   await page.evaluate(() => window.__iwer.controllers.right.updateAxes("thumbstick", 0, 0));
   await frames(3);
   const panelAfter = await panelWorld();
-  const buttonAfter = await namedWorld("sketchButton");
+  const helpAfter = await namedWorld("helpTab");
   assert.ok(distance(panelBefore, panelAfter) > 0.05, "precondition: the menu moved");
-  assert.ok(Math.abs(distance(buttonAfter, panelAfter) - distance(buttonBefore, panelBefore)) < 1e-4, "CHOOSE SKETCH should move with the menu");
+  assert.ok(Math.abs(distance(helpAfter, panelAfter) - distance(helpBefore, panelBefore)) < 1e-4, "the tabs should move with the menu");
   assertNoErrors();
 });
 
@@ -548,7 +544,7 @@ test("HIDE in the tab bar hides the whole menu, also from the HELP view", async 
   await aimRightControllerAt(await namedWorld("hideTab"));
   await pressTrigger();
   assert.equal(await panelShown(), false, "HIDE should hide the menu");
-  for (const name of ["controlsTab", "helpTab", "hideTab", "sketchButton", "helpPanel"]) {
+  for (const name of ["controlsTab", "helpTab", "hideTab", "helpPanel"]) {
     assert.equal(await namedDrawn(name), false, `${name} should hide with the menu`);
   }
   assert.equal(await namedDrawn("menuTab"), true, "the MENU tab should appear");
@@ -597,29 +593,27 @@ const sketchTexturePixel = () => page.evaluate(() => {
   return { r: pixel[0], g: pixel[1], b: pixel[2] };
 });
 
-// Aim at CHOOSE SKETCH, pull the trigger and pick the given file.
-async function chooseSketchInVR(file) {
-  await aimRightControllerAt(await namedWorld("sketchButton"));
-  const chooserOpened = page.waitForEvent("filechooser", { timeout: 5000 });
-  await pressTrigger();
-  await (await chooserOpened).setFiles(file);
-  await page.waitForFunction(() => document.querySelector(".sketch-overlay").src.startsWith("blob:"), null, { timeout: 5000 });
+// Change the sketch image while VR runs, through the page's image input (like the 2D "Choose sketch").
+async function changeSketchDuringVR(file) {
+  const before = await page.evaluate(() => document.querySelector(".sketch-overlay").src);
+  await page.setInputFiles("#imageUpload", file);
+  await page.waitForFunction((old) => document.querySelector(".sketch-overlay").src !== old, before, { timeout: 5000 });
   await frames(20);
 }
 
-test("CHOOSE SKETCH shows a large photo in VR (what the GPU draws, not just the page image)", async () => {
+test("a new sketch image shows in VR, also a large photo (what the GPU draws, not just the page image)", async () => {
   await enterHeadset();
-  await chooseSketchInVR(await bigRedPhoto());
+  await changeSketchDuringVR(await bigRedPhoto());
   const pixel = await sketchTexturePixel();
   assert.ok(pixel, "the sketch texture should be on the GPU");
   assert.ok(pixel.r > 200 && pixel.g < 60 && pixel.b < 60, `VR should draw the chosen red photo, got rgb(${pixel?.r}, ${pixel?.g}, ${pixel?.b})`);
-  assert.doesNotMatch(await hint(), /^Pinned/, "CHOOSE SKETCH must not pin the sketch");
+  assert.doesNotMatch(await hint(), /^Pinned/, "changing the image must not pin the sketch");
   assertNoErrors();
 });
 
-test("after choosing a sketch in VR, the buttons still work", async () => {
+test("after the sketch image changes in VR, the buttons still work", async () => {
   await enterHeadset();
-  await chooseSketchInVR(await bigRedPhoto());
+  await changeSketchDuringVR(await bigRedPhoto());
   await aimRightControllerAt({ x: 0, y: 1.0, z: -1.5 });
   await pressB();
   assert.equal(await panelShown(), false, "B should still hide the menu");
@@ -630,12 +624,12 @@ test("after choosing a sketch in VR, the buttons still work", async () => {
   assertNoErrors();
 });
 
-test("choosing a sketch while it is pinned keeps it pinned in the same place", async () => {
+test("changing the sketch image while it is pinned keeps it pinned in the same place", async () => {
   await enterHeadset();
   await pressA();
   assert.match(await hint(), /^Pinned/, "precondition: pinned");
   const before = await sketchPosition();
-  await chooseSketchInVR(await bigRedPhoto());
+  await changeSketchDuringVR(await bigRedPhoto());
   assert.match(await hint(), /^Pinned/, "the sketch should stay pinned");
   const after = await sketchPosition();
   assert.ok(distance(before, after) < 1e-4, `the pinned sketch moved ${distance(before, after)} m`);
