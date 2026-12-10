@@ -1533,9 +1533,15 @@
                 clearTimeout(autoStartTimer);
                 autoStartTimer = setTimeout(() => autoStartVR(reason), delayMs);
               };
+              // A photo shared while the app is already open arrives in a NEW copy of this page, but the
+              // older copy still holds VR and only one page can be in VR. So the new copy asks older copies
+              // to step aside: they end their VR session (in the installed app this closes that copy) and
+              // stop restarting VR; the new copy then starts VR with the shared photo.
+              const appChannel = "BroadcastChannel" in window ? new BroadcastChannel("sketchvr-app") : null;
+              let steppedAside = false;
               const autoStartVR = async (reason) => {
                 autoStartTimer = null;
-                if (renderer.xr.isPresenting || xrButton.disabled) return;
+                if (steppedAside || renderer.xr.isPresenting || xrButton.disabled) return;
                 if (document.visibilityState !== "visible") {
                   log(`not starting VR (${reason}): page hidden, will start when visible`);
                   return;
@@ -1554,6 +1560,21 @@
               document.addEventListener("visibilitychange", () => {
                 if (document.visibilityState === "visible" && !renderer.xr.isPresenting) scheduleAutoStart("app visible again", 500);
               });
+              if (appChannel) {
+                appChannel.addEventListener("message", async (event) => {
+                  if (event.data === "shared photo opened" && !steppedAside) {
+                    steppedAside = true;
+                    clearTimeout(autoStartTimer);
+                    log("a shared photo opened in a new copy of the app: leaving VR so it can take over");
+                    await renderer.xr.getSession()?.end().catch(() => {});
+                    appChannel.postMessage("left VR");
+                  } else if (event.data === "left VR" && !renderer.xr.isPresenting && !steppedAside) {
+                    failedAutoStarts = 0;
+                    scheduleAutoStart("the older copy left VR", 500);
+                  }
+                });
+                if (new URLSearchParams(location.search).has("shared")) appChannel.postMessage("shared photo opened");
+              }
               autoStartVR("app opened");
             }
 

@@ -7,7 +7,9 @@
 // These tests send the same POST from the page (like the browser does) and check what VR draws:
 //   - a shared photo (a large, realistic one) becomes the sketch in VR,
 //   - reopening the app later keeps the last shared photo, and a new share replaces it,
-//   - a share without an image still opens the app in VR with the built-in sketch.
+//   - a share without an image still opens the app in VR with the built-in sketch,
+//   - a share while the app is already open (it opens a second copy of the page) gets VR from the
+//     first copy, which steps aside.
 //
 // Same requirements as the other tests: npm install and Google Chrome.
 
@@ -82,10 +84,21 @@ beforeEach(async () => {
         }
       : realMatchMedia(query));
 
+    // Like the headset, only one page can be in VR at a time: a page that asks while another page
+    // holds VR is refused. (localStorage is shared by all pages of the site in this browser.)
     window.__xrSessions = [];
+    const pageId = Math.random().toString(36).slice(2);
+    const releaseVR = () => {
+      if (localStorage.getItem("__vrHolder") === pageId) localStorage.removeItem("__vrHolder");
+    };
+    window.addEventListener("pagehide", releaseVR);
     const realRequestSession = navigator.xr.requestSession.bind(navigator.xr);
     navigator.xr.requestSession = async (...args) => {
+      const holder = localStorage.getItem("__vrHolder");
+      if (holder && holder !== pageId) throw new DOMException("Another page is in VR", "NotAllowedError");
       const session = await realRequestSession(...args);
+      localStorage.setItem("__vrHolder", pageId);
+      session.addEventListener("end", releaseVR);
       window.__xrSessions.push(session);
       return session;
     };
@@ -115,10 +128,10 @@ async function openApp() {
 
 // Send a share to the app the way the browser does: a multipart form POST to share-target.
 // kind: "photo" = a 4000 x 3000 JPEG of one colour (a realistic phone photo size), "text" = no image.
-async function share(kind, color = "#d01010") {
+async function share(kind, color = "#d01010", from = page) {
   await Promise.all([
-    page.waitForURL(/\?shared=1$/, { timeout: 10000 }),
-    page.evaluate(async ({ kind, color }) => {
+    from.waitForURL(/\?shared=1$/, { timeout: 10000 }),
+    from.evaluate(async ({ kind, color }) => {
       let file;
       if (kind === "photo") {
         const canvas = document.createElement("canvas");
@@ -147,18 +160,18 @@ async function share(kind, color = "#d01010") {
       form.submit();
     }, { kind, color })
   ]);
-  await waitForVRSketch();
+  await waitForVRSketch(from);
 }
 
 // Wait until the app is in VR and drawing a sketch; return what it draws.
-async function waitForVRSketch() {
-  await page.waitForFunction(
+async function waitForVRSketch(on = page) {
+  await on.waitForFunction(
     () => document.body.classList.contains("xr-active") && window.__xrSessions.length > 0 &&
       window.__scene?.getObjectByName("sketch")?.material.map?.image,
     null,
     { timeout: 10000 }
   );
-  return page.evaluate(() => {
+  return on.evaluate(() => {
     const img = document.querySelector(".sketch-overlay");
     const source = window.__scene.getObjectByName("sketch").material.map.image;
     // Colour in the middle of what the GPU texture was made from.
@@ -205,4 +218,23 @@ test("share: a share without an image still opens the app in VR with the built-i
   await share("text");
   const shown = await waitForVRSketch();
   assert.equal(shown.src, "sketches/persian-embroidery.jpg");
+});
+
+test("share: sharing while the app is open moves VR to the new photo", async () => {
+  await openApp();
+  const firstCopy = page;
+
+  // The share opens a second copy of the app page (as on the headset), while the first copy is in VR.
+  const secondCopy = await context.newPage();
+  await secondCopy.goto(`${origin}/privacy.html`, { waitUntil: "load" });
+  await share("photo", "#1030d0", secondCopy);
+
+  const shown = await waitForVRSketch(secondCopy);
+  assert.ok(shown.b > 180 && shown.r < 60, `the new copy doesn't draw the shared photo: ${JSON.stringify(shown)}`);
+  // The first copy left VR and stays out (no fight over VR).
+  await new Promise((resolve) => setTimeout(resolve, 3000));
+  assert.equal(await firstCopy.evaluate(() => document.body.classList.contains("xr-active")), false,
+    "the first copy is back in VR");
+  assert.equal(await secondCopy.evaluate(() => document.body.classList.contains("xr-active")), true,
+    "the new copy lost VR");
 });
