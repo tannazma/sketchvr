@@ -628,6 +628,27 @@
       // app the 2D page is invisible, so these are the only way to see what the app is doing.
       const log = (...parts) => console.info("SketchVR:", ...parts);
       const warn = (...parts) => console.warn("SketchVR:", ...parts);
+
+      // The photo last shared to the app (Android share sheet > Sketch VR), saved by sw.js, as an
+      // object URL; null if there is none. Keep SHARED_CACHE and SHARED_KEY in sync with sw.js.
+      async function loadSharedSketch() {
+        const sharedNow = new URLSearchParams(location.search).has("shared");
+        try {
+          if (!("caches" in window)) return null;
+          const cache = await caches.open("sketch-vr-shared");
+          const saved = await cache.match(new URL("shared-sketch", location.href));
+          if (!saved) {
+            if (sharedNow) warn("opened from Share, but no shared photo was saved");
+            return null;
+          }
+          const blob = await saved.blob();
+          log(`${sharedNow ? "opened from Share" : "using the last shared photo"} (${blob.type}, ${Math.round(blob.size / 1024)} kB)`);
+          return URL.createObjectURL(blob);
+        } catch (error) {
+          warn("could not read the shared photo:", error);
+          return null;
+        }
+      }
       log(`page loaded ${window.matchMedia("(display-mode: standalone)").matches ? "as installed app" : "in a browser"}`);
 
       if (!window.isSecureContext) {
@@ -697,9 +718,11 @@
             const openedAsApp = window.matchMedia("(display-mode: standalone)").matches;
             if (!sketch.getAttribute("src")) {
               if (openedAsApp) {
-                // Opened as an installed app: start with the built-in sketch so something shows straight away.
-                // An 18th-century embroidered cover (The David Collection, CC0; see THIRD_PARTY_LICENSES.txt).
-                sketch.src = "sketches/persian-embroidery.jpg";
+                // Opened as an installed app. If the user shared a photo to Sketch VR (Gallery > Share),
+                // sw.js saved it: use the last shared photo. Otherwise start with the built-in sketch,
+                // an 18th-century embroidered cover (The David Collection, CC0; see THIRD_PARTY_LICENSES.txt).
+                const sharedSketch = await loadSharedSketch();
+                sketch.src = sharedSketch ?? "sketches/persian-embroidery.jpg";
               } else {
                 bottomNote.textContent = "Choose a sketch to enable headset mode";
                 await new Promise((resolve) => document.addEventListener("sketchimagechange", resolve, { once: true }));

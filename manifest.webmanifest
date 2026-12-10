@@ -9,6 +9,14 @@
   "orientation": "any",
   "background_color": "#f5f4ef",
   "theme_color": "#f5f4ef",
+  "share_target": {
+    "action": "share-target",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [{ "name": "sketch", "accept": ["image/*"] }]
+    }
+  },
   "icons": [
     {
       "src": "icons/icon-192.png",
