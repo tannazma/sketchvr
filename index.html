@@ -698,7 +698,8 @@
             if (!sketch.getAttribute("src")) {
               if (openedAsApp) {
                 // Opened as an installed app: start with the built-in sketch so something shows straight away.
-                sketch.src = "icons/icon-512.png";
+                // An 18th-century embroidered cover (The David Collection, CC0; see THIRD_PARTY_LICENSES.txt).
+                sketch.src = "sketches/persian-embroidery.jpg";
               } else {
                 bottomNote.textContent = "Choose a sketch to enable headset mode";
                 await new Promise((resolve) => document.addEventListener("sketchimagechange", resolve, { once: true }));

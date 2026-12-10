@@ -5,7 +5,7 @@
 // loading dots, and Meta's review marks the app as crashed or unresponsive
 // (VRC.Quest.Functional.1). These tests act out what a reviewer does and check that
 // the app always gets back into VR:
-//   - opening the app starts VR by itself,
+//   - opening the app starts VR by itself, showing the built-in sketch (the embroidery),
 //   - VR comes back after the session ends (Meta button, headset taken off, interruption),
 //   - VR comes back when the app is shown again after being hidden,
 //   - VR still starts when the first start attempt is refused,
@@ -24,7 +24,7 @@ import { chromium } from "playwright-core";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const iwerSource = fs.readFileSync(path.join(root, "node_modules/iwer/build/iwer.min.js"), "utf8");
 
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".png": "image/png", ".webmanifest": "application/manifest+json", ".json": "application/json" };
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".png": "image/png", ".jpg": "image/jpeg", ".webmanifest": "application/manifest+json", ".json": "application/json" };
 
 // How long the app gets to (re-)enter VR before we call it "stuck on the dots".
 const RECOVER_TIMEOUT_MS = 10000;
@@ -163,6 +163,35 @@ async function setPageVisibility(state) {
 test("installed app: opening it starts VR by itself", async () => {
   await openAsInstalledApp();
   await expectBackInVR(1, "Opening the app");
+});
+
+test("installed app: VR shows the built-in sketch (the embroidery, not the app logo)", async () => {
+  // Remember the scene three.js renders, to read the sketch texture the headset draws.
+  await context.addInitScript(() => {
+    window.__THREE_DEVTOOLS__ = new EventTarget();
+    window.__THREE_DEVTOOLS__.addEventListener("observe", (event) => {
+      const renderer = event.detail;
+      if (typeof renderer?.render !== "function") return;
+      const render = renderer.render.bind(renderer);
+      renderer.render = (scene, camera) => { window.__scene = scene; return render(scene, camera); };
+    });
+  });
+  await openAsInstalledApp();
+  await expectBackInVR(1, "Opening the app");
+  await page.waitForFunction(() => window.__scene?.getObjectByName("sketch")?.material.map?.image, null, { timeout: 5000 });
+  const shown = await page.evaluate(() => {
+    const img = document.querySelector(".sketch-overlay");
+    const texture = window.__scene.getObjectByName("sketch").material.map.image;
+    // The texture holds the <img> itself (or a canvas for very large photos): read its real pixel size.
+    return {
+      src: img.getAttribute("src"), loaded: img.naturalWidth,
+      width: texture.naturalWidth ?? texture.width, height: texture.naturalHeight ?? texture.height
+    };
+  });
+  assert.equal(shown.src, "sketches/persian-embroidery.jpg");
+  assert.ok(shown.loaded > 0, "the built-in sketch image did not load");
+  // The embroidery photo is 1280 x 1406; the old default (app logo) was 512 x 512.
+  assert.deepEqual({ width: shown.width, height: shown.height }, { width: 1280, height: 1406 });
 });
 
 test("installed app: VR comes back after the session ends (Meta button / interruption)", async () => {

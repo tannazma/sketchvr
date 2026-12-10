@@ -1,5 +1,13 @@
-Third-party software included in Sketch VR
-==========================================
+Third-party software and images included in Sketch VR
+=====================================================
+
+Built-in sketch: sketches/persian-embroidery.jpg
+"Cover, silk embroidery on cotton. Iran, Caucasus; 1st half of 18th century."
+The David Collection, Copenhagen, inventory 37-1969.
+Photo from Wikimedia Commons, published under CC0 1.0 (Public Domain Dedication):
+https://commons.wikimedia.org/wiki/File:Cover,_silk_embroidery_on_cotton._Iran,_Caucasus;_1st_half_of_18th_century._Stored_at_The_David_Collection,_inventarnummer_37-1969.jpg
+Re-saved as a smaller JPEG; otherwise unmodified. No attribution is required; it is credited here anyway.
+
 
 three.js 0.180.0
 https://threejs.org/  (source: npm package "three", version 0.180.0)

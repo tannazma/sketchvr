@@ -2,7 +2,7 @@
 // Network-first for same-origin requests, so updates to index.html are picked up
 // when online. Cross-origin requests are not intercepted. three.js is served from
 // this site (vendor/three/), so it is cached too and the app doesn't depend on a CDN.
-const CACHE_NAME = "sketch-vr-v5";
+const CACHE_NAME = "sketch-vr-v6";
 const APP_SHELL = [
   "./",
   "index.html",
@@ -10,6 +10,7 @@ const APP_SHELL = [
   "manifest.webmanifest",
   "icons/icon-192.png",
   "icons/icon-512.png",
+  "sketches/persian-embroidery.jpg",
   "vendor/three/three.module.js",
   "vendor/three/three.core.js"
 ];
